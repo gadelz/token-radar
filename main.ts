@@ -82,8 +82,23 @@ for (const name of shots) {
   }
 }
 
-// The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
+// The dossier is written last: the scorer rebuilds it from this /output and compares bytes. What it
+// returns is the file's own bytes, decoded once here to report what the judge will read.
+const dossierPath = join(out, 'dossier.json');
+const dossierBytes = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } });
+writeFileSync(dossierPath, dossierBytes);
+const dossierText = Buffer.from(dossierBytes).toString('utf8');
+
+// The dashboard's source is what the judge reads, whole only while it fits the text cap. A page past
+// it is cut without anything failing, so the run reports what the dossier holds and says so plainly
+// rather than leaving a silent truncation for a judge to find.
+const source = dossierText.indexOf('## Source') >= 0 ? dossierText.slice(dossierText.indexOf('## Source')) : dossierText;
+if (source.length > TEXT_MAX_BYTES) {
+  process.stderr.write(`token radar: the dossier's source text is ${source.length} bytes, past the ${TEXT_MAX_BYTES} the judge reads whole: cut the dashboard's source\n`);
+  process.exit(1);
+}
+const notShown = (dossierText.match(/^(\d+) whole files? and \d+ bytes not shown$/m) ?? [])[1];
+process.stdout.write(`token radar: dossier source text ${source.length} / ${TEXT_MAX_BYTES} bytes${notShown ? `, ${notShown} file(s) not shown whole` : ', every file whole'}\n`);
 
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
